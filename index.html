@@ -134,6 +134,9 @@
                 console.error("Không thể lấy số lượng ban đầu:", error);
             }
         }
+        
+        // Tải số lượng vé đã check-in ngay khi vào trang
+        getInitialCount();
 
         passwordForm.addEventListener('submit', (e) => {
             e.preventDefault();
@@ -142,7 +145,6 @@
             if (enteredPassword === 'chotru') {
                 passwordOverlay.style.display = 'none';
                 mainContent.classList.remove('hidden');
-                getInitialCount(); // Lấy số lượng ban đầu sau khi đăng nhập
             } else {
                 passwordError.textContent = 'Mật khẩu không chính xác.';
                 passwordForm.classList.add('shake');
@@ -283,7 +285,7 @@
             resultDiv.classList.remove('bg-green-100', 'text-green-800', 'bg-yellow-100', 'text-yellow-800', 'bg-red-100', 'text-red-800');
             resultDiv.classList.add('bg-gray-100', 'text-gray-500');
             resultDiv.innerHTML = '<p class="text-gray-400">Kết quả sẽ hiển thị ở đây</p>';
-            if (html5QrCode && !html5QrCode.isScanning) {
+            if (html5QrCode) {
                 html5QrCode.resume();
             }
         });
