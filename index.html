@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trình Quét Vé QR</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        #reader__dashboard_section_csr button {
+            background-color: #4f46e5 !important;
+            color: white !important;
+            border-radius: 0.5rem !important;
+        }
+        .scan-region-highlight {
+            stroke: #4f46e5 !important;
+        }
+        .spinner {
+            border-top-color: #4f46e5;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            10%, 30%, 50%, 70%, 90% { transform: translateX(-5px); }
+            20%, 40%, 60%, 80% { transform: translateX(5px); }
+        }
+        .shake {
+            animation: shake 0.5s ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen">
+
+    <!-- Lớp phủ mật khẩu -->
+    <div id="password-overlay" class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50 p-4">
+        <div class="w-full max-w-sm bg-white rounded-2xl shadow-lg p-8">
+            <h2 class="text-2xl font-bold text-center text-gray-800 mb-2">Yêu cầu xác thực</h2>
+            <p class="text-center text-gray-500 mb-6">Vui lòng nhập mật khẩu để tiếp tục.</p>
+            <form id="password-form">
+                <input type="password" id="password-input" class="w-full px-4 py-3 border border-gray-300 rounded-lg text-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Mật khẩu">
+                <p id="password-error" class="text-red-500 text-sm mt-2 h-5"></p>
+                <button type="submit" class="w-full bg-indigo-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-all duration-300 mt-4 text-lg">
+                    Truy cập
+                </button>
+            </form>
+        </div>
+    </div>
+
+
+    <!-- Nội dung chính (bị ẩn ban đầu) -->
+    <div id="main-content" class="w-full max-w-lg mx-auto bg-white rounded-2xl shadow-lg p-6 md:p-8 m-4 hidden">
+        <div class="text-center">
+            <h1 class="text-2xl md:text-3xl font-bold text-gray-800">Quét Vé Check-in</h1>
+            <p class="text-gray-500 mt-2">Hướng camera của bạn vào mã QR trên vé</p>
+        </div>
+
+        <div id="reader" class="w-full aspect-square rounded-lg overflow-hidden mt-6 border-2 border-dashed border-gray-300"></div>
+
+        <button id="startButton" class="w-full bg-indigo-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-all duration-300 mt-6 text-lg">
+            Bắt đầu quét
+        </button>
+
+        <div id="loading" class="hidden items-center justify-center mt-6">
+            <div class="spinner w-8 h-8 border-4 border-gray-200 rounded-full"></div>
+            <p class="ml-3 text-gray-600">Đang xử lý...</p>
+        </div>
+
+        <div id="result" class="mt-6 text-center p-4 rounded-lg text-lg font-semibold min-h-[72px] flex items-center justify-center">
+             <p class="text-gray-400">Kết quả sẽ hiển thị ở đây</p>
+        </div>
+    </div>
+
+    <script>
+        // --- PHẦN LOGIC MẬT KHẨU ---
+        const passwordOverlay = document.getElementById('password-overlay');
+        const passwordForm = document.getElementById('password-form');
+        const passwordInput = document.getElementById('password-input');
+        const passwordError = document.getElementById('password-error');
+        const mainContent = document.getElementById('main-content');
+
+        passwordForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const enteredPassword = passwordInput.value;
+            
+            // Mật khẩu là "chotru"
+            if (enteredPassword === 'chotru') {
+                passwordOverlay.style.display = 'none';
+                mainContent.classList.remove('hidden');
+            } else {
+                passwordError.textContent = 'Mật khẩu không chính xác.';
+                passwordForm.classList.add('shake');
+                passwordInput.value = '';
+                // Xóa animation để có thể thực hiện lại
+                setTimeout(() => {
+                    passwordForm.classList.remove('shake');
+                }, 500);
+            }
+        });
+
+        // --- PHẦN LOGIC QUÉT QR (không thay đổi) ---
+        const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxv7FA-uplRbQObklbrxkqWa2Vtu3Qtu6J6dpT1jFEqHs0phzr91Z_4gyeE-fJKc-l5/exec';
+
+        const validTicketCodes = new Set([
+            'KQZCLFX', 'QKBFVAH', 'XNENAXE', 'PZVGNNV', 'JPIRBHL', 'HYEIIVA', 'URMZCHL', 'MJJPJRZ',
+            'PZKYDUZ', 'UYUEGNP', 'OPYDJWP', 'OBPGRSZ', 'ZTGZOVM', 'KTOCMYJ', 'FLCIKBR', 'YPTOBGH',
+            'SNWNOWE', 'KWLGWBA', 'KYTJWEQ', 'JSNUKBZ', 'MCYKFMT', 'XOEVYDR', 'VBPMGKT', 'PKHQEFL',
+            'XXLBZQB', 'NOPVKXY', 'FCLDGHO', 'CNWRHVK', 'TJHJWPJ', 'BIRJZRF', 'ERTDRXL', 'MJNERRA',
+            'DNIFMWR', 'HYZFZXL', 'HJAQHYR', 'PWAHCMM', 'MSCSRZU', 'SYIKUZH', 'IXKQHUM', 'OXGYFRR',
+            'XKFLRGA', 'VSBLTZX', 'WGMGPDS', 'AAKNBUY', 'UTZOPCX', 'BWFPYMH', 'RVCWXHU', 'SCKOTIZ',
+            'ZUKRLJU', 'JELCQKG', 'BIFWEUO', 'YAUZEST', 'YHQYGMR', 'HIWWMRQ', 'VCLGPUD', 'GPMBKEC',
+            'CKEOMPL', 'FVVWKXE', 'KHBKTVW', 'AQWJSCV', 'NZSJOFM', 'IPFOUEU', 'FAHLUXU', 'ZQHRZDV',
+            'GVHIZMH', 'VCZTDNL', 'QDTWVLU', 'PEGPCPL', 'BYHYGOE', 'LYZXHME', 'AQDUERO', 'TDVFCSW',
+            'XLSSUDV', 'HIWDJUX', 'DJAXXFR', 'ZUSLUFB', 'IMCZQEV', 'BWJJAOJ', 'QNZUECI', 'LEUNVMJ'
+        ]);
+
+        const resultDiv = document.getElementById('result');
+        const loadingDiv = document.getElementById('loading');
+        const startButton = document.getElementById('startButton');
+        const readerDiv = document.getElementById('reader');
+        let html5QrCode = null;
+        let lastScanTime = 0;
+        let scanCooldown = 3000; // 3 giây
+
+        function playSound(success = true) {
+            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+
+            gainNode.gain.setValueAtTime(0, audioContext.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0.5, audioContext.currentTime + 0.05);
+
+            if (success) {
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(660, audioContext.currentTime);
+            } else {
+                oscillator.type = 'square';
+                oscillator.frequency.setValueAtTime(220, audioContext.currentTime);
+            }
+            
+            oscillator.start(audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.00001, audioContext.currentTime + 0.3);
+            oscillator.stop(audioContext.currentTime + 0.3);
+        }
+
+        function displayResult(message, type) {
+            resultDiv.innerHTML = `<p>${message}</p>`;
+            resultDiv.className = 'mt-6 text-center p-4 rounded-lg text-lg font-semibold min-h-[72px] flex items-center justify-center'; // reset
+            switch (type) {
+                case 'success':
+                    resultDiv.classList.add('bg-green-100', 'text-green-800');
+                    playSound(true);
+                    break;
+                case 'warning':
+                    resultDiv.classList.add('bg-yellow-100', 'text-yellow-800');
+                    playSound(false);
+                    break;
+                case 'error':
+                    resultDiv.classList.add('bg-red-100', 'text-red-800');
+                    playSound(false);
+                    break;
+                default:
+                    resultDiv.classList.add('bg-gray-100', 'text-gray-500');
+            }
+        }
+
+        async function onScanSuccess(decodedText, decodedResult) {
+            const now = Date.now();
+            if (now - lastScanTime < scanCooldown) {
+                return; // Bỏ qua nếu quét quá nhanh
+            }
+            lastScanTime = now;
+
+            if (html5QrCode && html5QrCode.isScanning) {
+                html5QrCode.pause();
+            }
+
+            if (!validTicketCodes.has(decodedText)) {
+                displayResult('Mã vé không hợp lệ!', 'error');
+                setTimeout(() => html5QrCode.resume(), scanCooldown);
+                return;
+            }
+
+            loadingDiv.classList.remove('hidden');
+            loadingDiv.classList.add('flex');
+            resultDiv.classList.add('hidden');
+
+            try {
+                 if (SCRIPT_URL === 'YOUR_GOOGLE_APPS_SCRIPT_URL_HERE') {
+                    throw new Error("Vui lòng cấu hình URL Google Apps Script trong file index.html.");
+                }
+
+                const response = await fetch(SCRIPT_URL, {
+                    method: 'POST',
+                    mode: 'cors',
+                    cache: 'no-cache',
+                    headers: { 'Content-Type': 'text/plain' },
+                    body: JSON.stringify({ code: decodedText }),
+                    redirect: 'follow'
+                });
+
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    displayResult(`<b>${decodedText}</b><br>Check-in thành công!`, 'success');
+                } else if (data.status === 'exists') {
+                    displayResult(`<b>${decodedText}</b><br>${data.message}`, 'warning');
+                } else {
+                    throw new Error(data.message || 'Lỗi không xác định.');
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                displayResult(`Đã xảy ra lỗi: ${error.message}`, 'error');
+            } finally {
+                loadingDiv.classList.add('hidden');
+                loadingDiv.classList.remove('flex');
+                resultDiv.classList.remove('hidden');
+                setTimeout(() => {
+                     if (html5QrCode && html5QrCode.isScanning) {
+                        html5QrCode.resume();
+                    }
+                }, scanCooldown);
+            }
+        }
+
+        function onScanFailure(error) {
+            // console.warn(`Code scan error = ${error}`);
+        }
+        
+        startButton.addEventListener('click', () => {
+            html5QrCode = new Html5Qrcode("reader");
+            const config = { fps: 10, qrbox: { width: 250, height: 250 } };
+
+            startButton.style.display = 'none';
+            readerDiv.style.borderStyle = 'solid';
+
+            html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess, onScanFailure)
+                .catch(err => {
+                    console.error("Không thể khởi động camera.", err);
+                    displayResult('Không thể khởi động camera. Vui lòng cấp quyền truy cập.', 'error');
+                    startButton.style.display = 'block';
+                });
+        });
+
+    </script>
+</body>
+</html>
+
